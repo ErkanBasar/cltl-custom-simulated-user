@@ -60,12 +60,13 @@ class SimulatedUserImpl(SimulatedUser):
         instructions = [self._instruct_basics]
         if self.instruction:
             instructions.append(self.instruction)
-        messages = ([{"role": "user", "content": "\n".join(instructions)}]
-                    + self.history[-NR_OF_HISTORY_TURNS:] + [{"role": "user", "content": agent_utterance}])
+        messages = ([{"role": "system", "content": "\n".join(instructions)}]
+                    + self.history[-NR_OF_HISTORY_TURNS:]
+                    + [{"role": "user", "content": agent_utterance}])
         response = self._client.chat.completions.create(model=self._model, messages=messages, temperature=self._temperature,
                                                        max_tokens=100)
         answer = response.choices[0].message.content.strip()
-        self.history += [{"role": "assistant", "content": agent_utterance}, {"role": "user", "content": answer}]
+        self.history += [{"role": "user", "content": agent_utterance}, {"role": "assistant", "content": answer}]
         return answer
 
 
