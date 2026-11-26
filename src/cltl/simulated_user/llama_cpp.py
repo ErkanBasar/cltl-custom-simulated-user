@@ -9,7 +9,7 @@ _DEFAULT_HOST = "http://localhost:8080"
 _DEFAULT_MODEL ="Qwen/Qwen2.5-7B-Instruct-GGUF:Q4_K_M"
 _DEFAULT_NAME = "Stranger"
 _DEFAULT_TEMPERATURE = 0.3
-NR_OF_HISTORY_TURNS = 12
+NR_OF_HISTORY_TURNS = 13 # 12 past utterances + the last agent utterance
 
 class SimulatedUserImpl(SimulatedUser):
     @classmethod
@@ -60,13 +60,15 @@ class SimulatedUserImpl(SimulatedUser):
         instructions = [self._instruct_basics]
         if self.instruction:
             instructions.append(self.instruction)
+        # Insert the agent utterance to the history
+        self.history.append({"role": "user", "content": agent_utterance})
         messages = ([{"role": "system", "content": "\n".join(instructions)}]
-                    + self.history[-NR_OF_HISTORY_TURNS:]
-                    + [{"role": "user", "content": agent_utterance}])
-        response = self._client.chat.completions.create(model=self._model, messages=messages, temperature=self._temperature,
-                                                       max_tokens=100)
+                    + self.history[-NR_OF_HISTORY_TURNS:])
+        response = self._client.chat.completions.create(model=self._model, messages=messages,
+                                                        temperature=self._temperature, max_tokens=100)
         answer = response.choices[0].message.content.strip()
-        self.history += [{"role": "user", "content": agent_utterance}, {"role": "assistant", "content": answer}]
+        # Insert the simulated-user utterance to the history
+        self.history.append({"role": "assistant", "content": answer})
         return answer
 
 
