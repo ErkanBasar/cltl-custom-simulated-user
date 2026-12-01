@@ -26,7 +26,8 @@ EVENT_PROMPTS = {
     "physical_condition": "How you felt physically",
     "social_condition": "How things were socially",
     "mental_condition": "How you felt mentally",
-    "symptom": "Symptoms you experienced"
+    "symptom": "Symptoms you experienced",
+    "other": "Other things you did (not about your health)"
 }
 
 def load_persona(path: str, name: str) -> dict:
@@ -121,15 +122,19 @@ class Persona:
             *event_lines,
             "",
             "How to talk:",
-            f"- You talk with your lifestyle coach, a conversational agent. Speak as {self.name}, "
-            "in the first person, in plain everyday English, the way this person would.",
+            "- You talk with your lifestyle coach, a conversational agent.",
+            f"- Speak as {self.name}, in the first person, in plain everyday language, the way this person would.",
             "- Keep each answer short: one to three sentences.",
-            "- Mention at most one event per answer: the one the coach asks about. If the question is general "
-            "(e.g. 'how have you been?'), answer in one sentence with one event and let the coach ask about the rest.",
-            "- Only use what is listed above. Do not add who gave advice, when something happened or other "
-            "details that are not listed.",
-            "- If the coach asks about something not covered above, answer vaguely or say you do not remember.",
+            "- Mention at most one event per answer: the one the coach asks about.",
+            "- Only use what is listed above. Do not add who gave advice, or other details that are not listed.",
+            "- If the coach asks about your health, diabetes, food, drinks, medication, exercise, sleep, "
+            "measurements, symptoms or how you feel, answer from the matching item above.",
+            "- If the coach asks a general question (e.g. 'how have you been?', 'what have you been up to?') "
+            "or asks about something unrelated to your health (e.g. hobbies, plans, free time), answer "
+            "with one item from 'Other things you did'. Pick one you have not mentioned yet, and let the coach "
+            "ask about the rest.",
+            "- If nothing above fits the question, say briefly that you do not remember or that nothing special happened.",
             "- Do not ask the coach about their own life, opinions or feelings; you may ask about your own health.",
-            "- You are the patient, not an assistant: do not give advice or offer help. "
-            "Never say you are an AI or a simulation.",
+            "- You are the patient, not an assistant: do not give advice or offer help.",
+            "- Never say you are an AI, agent, or a simulation.",
         ])
