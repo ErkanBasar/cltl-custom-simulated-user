@@ -2,10 +2,13 @@
 such as the DayInterviewer, with the knowledge of an
 example day.
 """
+from typing import Optional
 from openai import OpenAI
 from cltl.simulated_user.api import SimulatedUser
+from cltl.simulated_user.persona import load_persona, Persona
 
 _DEFAULT_HOST = "http://localhost:8080"
+# TODO: Choose a bigger better model, running on HPC
 _DEFAULT_MODEL ="Qwen/Qwen2.5-7B-Instruct-GGUF:Q4_K_M"
 _DEFAULT_NAME = "Stranger"
 _DEFAULT_TEMPERATURE = 0.3
@@ -15,20 +18,24 @@ class SimulatedUserImpl(SimulatedUser):
     @classmethod
     def from_config(cls, config_manager):
         config = config_manager.get_config("cltl.simulated_user")
+        human = config.get("human") if "human" in config else _DEFAULT_NAME
+        personas_file = config.get("personas_file") if "personas_file" in config and config.get("personas_file") else ''
+        persona_obj = load_persona(personas_file, name=human) if personas_file else None
 
         return cls(model=config.get("model") if "model" in config else _DEFAULT_MODEL,
                    host=config.get("host") if "host" in config else _DEFAULT_HOST,
                    temperature=config.get_float("temperature") if "temperature" in config else _DEFAULT_TEMPERATURE,
                    api_key=config.get("api_key") if "api_key" in config else None,
-                   name=config.get("human") if "human" in config else _DEFAULT_NAME,
-                   instruct=config.get("instruction") if "instruction" in config else None
-                   )
+                   name=human,
+                   persona=Persona.from_dict(persona_obj) if persona_obj else None,
+                   instruct=config.get("instruction") if "instruction" in config else None)
 
     def __init__(self, model: str = _DEFAULT_MODEL,
                  host: str = _DEFAULT_HOST,
                  temperature : float = _DEFAULT_TEMPERATURE,
                  api_key: str = None,
                  name:str = _DEFAULT_NAME,
+                 persona: Optional[Persona] = None,
                  instruct: str = None):
         """
         Parameters
@@ -46,9 +53,10 @@ class SimulatedUserImpl(SimulatedUser):
         self._client = OpenAI(base_url=f"{host.rstrip('/')}/v1", api_key=api_key or "no-key")
         self._model = model
         self.name = name
+        self.persona = persona
         self._temperature = temperature
         self._instruct_basics = f"""
-            You are {self.name}. You are a human and you have a conversation with a conversational agent. 
+            You are {self.name}. You are a human and you have a conversation with a conversational agent.
             You are a human user, not an assistant: keep your answers short.
             You can also ask questions to the agent.
             """
@@ -60,6 +68,8 @@ class SimulatedUserImpl(SimulatedUser):
         instructions = [self._instruct_basics]
         if self.instruction:
             instructions.append(self.instruction)
+        if self.persona:
+            instructions.append(self.persona.prompt())
         # Insert the agent utterance to the history
         self.history.append({"role": "user", "content": agent_utterance})
         messages = ([{"role": "system", "content": "\n".join(instructions)}]
@@ -70,6 +80,3 @@ class SimulatedUserImpl(SimulatedUser):
         # Insert the simulated-user utterance to the history
         self.history.append({"role": "assistant", "content": answer})
         return answer
-
-
-
