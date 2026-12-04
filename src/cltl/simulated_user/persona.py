@@ -1,13 +1,14 @@
 """A persona for the simulated user: who they are (profile and background) and what happened
 to them (events, a list of daily entries), read from a JSON file (data/personas.json),
-and turned into the system prompt of SimulatedUserImpl(). For now only the last day's
-events go into the prompt.
+and turned into the system prompt of SimulatedUserImpl(), with the events of the days
+since the last conversation.
 """
 import dataclasses
 import json
 import logging
+from datetime import date
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +58,20 @@ def load_persona(path: str, name: str) -> dict:
 
 @dataclasses.dataclass
 class Persona:
+    """A persona the simulated user role-plays.
+
+    Attributes
+    ----------
+    name : str
+        Name of the persona, taken from ``profile.name``.
+    profile : dict of {str : object}
+        Facts about the persona, such as name, age and condition.
+    events : list of dict
+        Daily entries, each with an ISO ``date`` (YYYY-MM-DD; parsed to `datetime.date`) and
+        the events of that day keyed by event category (see `EVENT_PROMPTS`).
+    background : str
+        Free-text background story of the persona.
+    """
     name: str
     profile: Dict[str, object]
     events: List[Dict[str, object]]
@@ -69,8 +84,9 @@ class Persona:
         Parameters
         ----------
         data : dict
-            The persona's JSON object, with a ``profile`` dict (which must contain at least ``name``),
-            an ``events`` list of daily entries and a ``content`` string with the background.
+            The persona's JSON object, with a ``profile`` dict (which must contain at least
+            ``name``), an ``events`` list of daily entries and a ``content`` string with the
+            background.
 
         Returns
         -------
@@ -85,28 +101,93 @@ class Persona:
                    events=data.get("events") or [],
                    background=(data.get("content") or "").strip())
 
-    def prompt(self) -> str:
-        """Builds the system prompt that makes the LLM role-play this persona.
+    def __post_init__(self):
+        # Parse the dates once (into a new list to avoid changing the original JSON)
+        self.events = [{**day, "date": date.fromisoformat(day["date"])}
+                       for day in self.events if day.get("date")]
 
-        The prompt holds the persona's profile, background and the events of the last daily
-        entry in ``events``, followed by instructions on how to talk.
+    def get_days_between(self, since: Optional[date], until: date) -> List[Dict[str, object]]:
+        """Selects the daily entries of the persona's events within a date range.
+
+        Entries without a ``date`` key are skipped.
+
+        Parameters
+        ----------
+        since : date or None
+            Start of the range (exclusive). When None, only the most recent entry up to
+            `until` is selected.
+        until : date
+            End of the range (inclusive).
+
+        Returns
+        -------
+        list of dict
+            The selected daily entries, the most recent first.
+        """
+        # Orders the events from the most recent to the oldest in the prompt
+        days = sorted(self.events, key=lambda e: e["date"], reverse=True)
+        # Select the days between since and until. If since is not defined, selects everything up to until
+        days = [day for day in days
+                if (since is None or since < day["date"]) and day["date"] <= until]
+        # If since is not defined, reduce the list to the most recent day.
+        days = days if since else days[:1]
+        logger.debug(f"Persona {self.name}: {len(days)} of {len(self.events)} days selected "
+                     f"(since {since}, until {until}): {[day['date'].isoformat() for day in days]}")
+        return days
+
+    @staticmethod
+    def _day_label(day: date, today: date) -> str:
+        """Formats a day relative to today for use in the prompt.
+
+        Parameters
+        ----------
+        day : date
+            The day to describe.
+        today : date
+            The reference date the day is counted back from.
 
         Returns
         -------
         str
-            The prompt text.
+            The label, e.g. ``'Today (12 February)'``, ``'Yesterday (11 February)'`` or
+            ``'3 days ago (9 February)'``.
         """
-        # Only the last event is used for now.
-        # TODO: Revise when "persona.events" updated to the new dated data structure
-        events = self.events[-1] if self.events else {}
-        event_lines = [f"- {EVENT_PROMPTS.get(key)}: {value}"
-                       for key, value in events.items() if key in EVENT_PROMPTS]
-        if not event_lines:
-            logger.warning(f"Persona {self.name} has no events for this day")
-            event_lines = ["- Nothing in particular happened this day."]
+        days_ago = (today - day).days
+        relative = {0: "Today", 1: "Yesterday"}.get(days_ago, f"{days_ago} days ago")
+        return f"{relative} ({day.day} {day:%B})"
 
-        profile_lines = [f"- {key}: {value}"
-                         for key, value in self.profile.items()]
+    def prompt(self, since: Optional[date] = None, until: Optional[date] = None) -> str:
+        """Builds the system prompt that makes the LLM role-play this persona.
+
+        The prompt holds the persona's profile, background and the events of the days after
+        `since` up to and including `until`, each labelled relative to `until`, followed by
+        instructions on how to talk to the coach.
+
+        Parameters
+        ----------
+        since : date, optional
+            Date of the last conversation (exclusive). When None, only the most recent day
+            up to `until` is used.
+        until : date, optional
+            Date of this conversation (inclusive). When None, today is used.
+
+        Returns
+        -------
+        str
+            The system prompt text.
+        """
+        event_lines = []
+        until = until or date.today()
+        for day in self.get_days_between(since=since, until=until):
+            day_events = [f"  - {EVENT_PROMPTS[key]}: {'; '.join(value) if isinstance(value, list) else value}"
+                         for key, value in day.items() if key in EVENT_PROMPTS]
+            if day_events:
+                event_lines += [f"- {self._day_label(day['date'], until)}:", *day_events]
+        if not event_lines:
+            logger.warning(f"Persona {self.name} has no events after {since} up to {until}")
+            event_lines = ["- Nothing in particular happened."]
+
+        profile_lines = [f"- {key}: {value}" for key, value in self.profile.items()]
 
         return "\n".join([
             f"You are role-playing {self.name}, a diabetes patient who tells their coach about their lifestyle "
